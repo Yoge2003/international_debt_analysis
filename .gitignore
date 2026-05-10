@@ -1,0 +1,4 @@
+DataSet/Raw/*.csv
+DataSet/Raw/*.xlsx
+DataSet/Processed/*.csv
+DataSet/Processed/*.xlsx

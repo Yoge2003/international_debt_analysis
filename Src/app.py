@@ -174,6 +174,12 @@ def format_currency(value):
         return f"${value:,.0f}"
 
 # -----------------
+# Reusable SQL Subqueries
+# -----------------
+REAL_COUNTRIES_QUERY = "SELECT country_code FROM countries WHERE region IS NOT NULL AND region != 'None' AND region != 'Unknown'"
+DEBT_STOCK_INDICATOR = "External debt stocks, total (DOD, current US$)"
+
+# -----------------
 # Sidebar Configuration
 # -----------------
 with st.sidebar:
@@ -182,12 +188,23 @@ with st.sidebar:
     st.markdown("---")
     
     st.markdown("### 🎛️ Navigation Filters")
-    # Fetch countries for the sidebar
-    all_countries_query = "SELECT DISTINCT country_name FROM debt_data ORDER BY country_name"
+    # Fetch real countries only
+    all_countries_query = f"SELECT DISTINCT country_name FROM debt_data WHERE country_code IN ({REAL_COUNTRIES_QUERY}) ORDER BY country_name"
     df_countries = get_data(all_countries_query)
     countries_list = df_countries['country_name'].tolist() if not df_countries.empty else []
-    
     selected_country = st.selectbox("Select Country for Deep Dive", ["None"] + countries_list, help="Choose a specific country or region to analyze in the Country Deep Dive tab.")
+    
+    # Fetch years
+    years_query = "SELECT DISTINCT year FROM debt_data ORDER BY year DESC"
+    df_years = get_data(years_query)
+    years_list = ["All Years"] + df_years['year'].astype(str).tolist() if not df_years.empty else ["All Years"]
+    selected_year = st.selectbox("Select Year", years_list, help="Filter raw data table by year.")
+    
+    # Fetch indicators (only actual debt indicators)
+    ind_query = "SELECT DISTINCT series_name FROM debt_data WHERE series_name LIKE '%debt%' AND series_name NOT LIKE '%\\%%' ORDER BY series_name"
+    df_inds = get_data(ind_query)
+    inds_list = ["All Indicators"] + df_inds['series_name'].tolist() if not df_inds.empty else ["All Indicators"]
+    selected_indicator = st.selectbox("Select Indicator", inds_list, help="Filter raw data table by indicator.")
     
     st.markdown("---")
     st.markdown("### ℹ️ About")
@@ -214,10 +231,10 @@ tab1, tab2, tab3 = st.tabs(["📊 Executive Summary", "🌐 Global Trends", "�
 with tab1:
     st.markdown("### 📈 Key Performance Indicators")
     
-    # KPI Queries
-    global_debt_query = "SELECT SUM(value) as total_debt FROM debt_data"
-    total_countries_query = "SELECT COUNT(DISTINCT country_name) as count FROM debt_data"
-    total_indicators_query = "SELECT COUNT(DISTINCT series_name) as count FROM debt_data"
+    # KPI Queries (Only for real countries and specific total debt indicator)
+    global_debt_query = f"SELECT SUM(value) as total_debt FROM debt_data WHERE series_name = '{DEBT_STOCK_INDICATOR}' AND country_code IN ({REAL_COUNTRIES_QUERY})"
+    total_countries_query = f"SELECT COUNT(DISTINCT country_code) as count FROM debt_data WHERE country_code IN ({REAL_COUNTRIES_QUERY})"
+    total_indicators_query = f"SELECT COUNT(DISTINCT series_name) as count FROM debt_data WHERE series_name LIKE '%debt%' AND series_name NOT LIKE '%\\%%'"
     
     df_global = get_data(global_debt_query)
     df_countries_kpi = get_data(total_countries_query)
@@ -232,36 +249,39 @@ with tab1:
     with col1:
         st.markdown(f'''
             <div class="metric-card">
-                <div class="metric-title">Total Global Debt Evaluated</div>
+                <div class="metric-title">Total External Debt</div>
                 <div class="metric-value">{format_currency(global_debt)}</div>
             </div>
         ''', unsafe_allow_html=True)
     with col2:
         st.markdown(f'''
             <div class="metric-card">
-                <div class="metric-title">Countries & Regions</div>
+                <div class="metric-title">Countries Tracked</div>
                 <div class="metric-value">{total_countries}</div>
             </div>
         ''', unsafe_allow_html=True)
     with col3:
         st.markdown(f'''
             <div class="metric-card">
-                <div class="metric-title">Economic Indicators</div>
+                <div class="metric-title">Debt Indicators</div>
                 <div class="metric-value">{total_indicators}</div>
             </div>
         ''', unsafe_allow_html=True)
         
     st.markdown("<br>", unsafe_allow_html=True)
     
-    # Top Level Charts
+    # Top and Bottom Debtors
     col_a, col_b = st.columns(2)
     
     with col_a:
-        st.markdown("#### Top 10 Most Indebted Entities")
-        top_countries_query = """
-        SELECT country_name, SUM(value) as total_debt 
+        st.markdown("#### Top 10 Most Indebted Countries")
+        st.caption("Based on latest available year total external debt")
+        top_countries_query = f"""
+        SELECT country_name, value as total_debt 
         FROM debt_data 
-        GROUP BY country_name 
+        WHERE series_name = '{DEBT_STOCK_INDICATOR}' 
+        AND year = (SELECT MAX(year) FROM debt_data)
+        AND country_code IN ({REAL_COUNTRIES_QUERY})
         ORDER BY total_debt DESC 
         LIMIT 10
         """
@@ -269,13 +289,13 @@ with tab1:
         if not df_top.empty:
             df_top = df_top.sort_values(by='total_debt', ascending=True)
             fig_top = px.bar(df_top, x='total_debt', y='country_name', orientation='h',
-                             color='total_debt', color_continuous_scale='Greens',
+                             color='total_debt', color_continuous_scale='Reds',
                              text_auto='.2s')
             fig_top.update_layout(
                 template="plotly_dark",
                 paper_bgcolor='rgba(0,0,0,0)',
                 plot_bgcolor='rgba(0,0,0,0)',
-                xaxis_title="Total Debt (USD)",
+                xaxis_title="Total External Debt (USD)",
                 yaxis_title="",
                 coloraxis_showscale=False,
                 margin=dict(l=0, r=0, t=30, b=0),
@@ -284,10 +304,48 @@ with tab1:
             st.plotly_chart(fig_top, use_container_width=True)
             
     with col_b:
-        st.markdown("#### Primary Debt Indicators")
-        top_indicators_query = """
+        st.markdown("#### Top 10 Least Indebted Countries")
+        st.caption("Based on latest available year total external debt")
+        bottom_countries_query = f"""
+        SELECT country_name, value as total_debt 
+        FROM debt_data 
+        WHERE series_name = '{DEBT_STOCK_INDICATOR}' 
+        AND year = (SELECT MAX(year) FROM debt_data)
+        AND country_code IN ({REAL_COUNTRIES_QUERY})
+        AND value > 0
+        ORDER BY total_debt ASC 
+        LIMIT 10
+        """
+        df_bottom = get_data(bottom_countries_query)
+        if not df_bottom.empty:
+            df_bottom = df_bottom.sort_values(by='total_debt', ascending=False)
+            fig_bottom = px.bar(df_bottom, x='total_debt', y='country_name', orientation='h',
+                             color='total_debt', color_continuous_scale='Greens_r',
+                             text_auto='.2s')
+            fig_bottom.update_layout(
+                template="plotly_dark",
+                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)',
+                xaxis_title="Total External Debt (USD)",
+                yaxis_title="",
+                coloraxis_showscale=False,
+                margin=dict(l=0, r=0, t=30, b=0),
+                font=dict(color="#D1D5DB")
+            )
+            st.plotly_chart(fig_bottom, use_container_width=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    
+    col_c, col_d = st.columns(2)
+    
+    with col_c:
+        st.markdown("#### Primary Debt Indicators Contribution")
+        st.caption("Distribution across top 5 debt-related indicators globally")
+        top_indicators_query = f"""
         SELECT series_name, SUM(value) as total_debt 
         FROM debt_data 
+        WHERE series_name LIKE '%debt%' AND series_name NOT LIKE '%\\%%'
+        AND country_code IN ({REAL_COUNTRIES_QUERY})
         GROUP BY series_name 
         ORDER BY total_debt DESC 
         LIMIT 5
@@ -305,10 +363,42 @@ with tab1:
                 font=dict(color="#D1D5DB")
             )
             fig_pie.add_annotation(text="Top 5<br>Indicators", x=0.5, y=0.5, font_size=16, showarrow=False, font=dict(color="#FFFFFF"))
-            
-            # Update trace to show labels outside cleanly
             fig_pie.update_traces(textposition='inside', textinfo='percent')
             st.plotly_chart(fig_pie, use_container_width=True)
+            
+    with col_d:
+        st.markdown("#### Global Debt Category Classification")
+        st.caption("Number of countries by debt size in the latest year")
+        debt_category_query = f"""
+        SELECT 
+            CASE 
+                WHEN value > 100000000000 THEN 'High Debt (>100B)'
+                WHEN value >= 10000000000 THEN 'Medium Debt (10B - 100B)'
+                ELSE 'Low Debt (<10B)'
+            END as category,
+            COUNT(country_code) as num_countries
+        FROM debt_data 
+        WHERE series_name = '{DEBT_STOCK_INDICATOR}'
+        AND year = (SELECT MAX(year) FROM debt_data)
+        AND country_code IN ({REAL_COUNTRIES_QUERY})
+        GROUP BY category
+        ORDER BY num_countries DESC
+        """
+        df_category = get_data(debt_category_query)
+        if not df_category.empty:
+            fig_cat = px.bar(df_category, x='category', y='num_countries', text='num_countries',
+                             color='category', color_discrete_sequence=['#4CAF50', '#FFC107', '#EF4444'])
+            fig_cat.update_layout(
+                template="plotly_dark",
+                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)',
+                xaxis_title="Debt Classification",
+                yaxis_title="Number of Countries",
+                showlegend=False,
+                margin=dict(l=0, r=0, t=30, b=0),
+                font=dict(color="#D1D5DB")
+            )
+            st.plotly_chart(fig_cat, use_container_width=True)
 
 # ==========================================
 # TAB 2: GLOBAL TRENDS
@@ -317,9 +407,11 @@ with tab2:
     st.markdown("### 📈 Time-Series Analysis of Global Debt Accumulation")
     
     # Time series query
-    yearly_trend_query = """
+    yearly_trend_query = f"""
     SELECT year, SUM(value) as total_debt 
     FROM debt_data 
+    WHERE series_name = '{DEBT_STOCK_INDICATOR}'
+    AND country_code IN ({REAL_COUNTRIES_QUERY})
     GROUP BY year 
     ORDER BY year
     """
@@ -337,7 +429,7 @@ with tab2:
             paper_bgcolor='rgba(0,0,0,0)',
             plot_bgcolor='rgba(0,0,0,0)',
             xaxis_title="Reporting Year",
-            yaxis_title="Aggregated Global Debt (USD)",
+            yaxis_title="Aggregated Global External Debt (USD)",
             xaxis=dict(dtick=2, showgrid=False, title_font=dict(color="#9CA3AF")),
             yaxis=dict(showgrid=True, gridcolor='#2D3342', title_font=dict(color="#9CA3AF")),
             hovermode="x unified",
@@ -349,17 +441,24 @@ with tab2:
         st.info("No yearly trend data available.")
         
     st.markdown("---")
-    st.markdown("### 📊 Distribution Across Indicators Over Time")
-    st.caption("This visualization maps how the distribution of different economic indicators has shifted throughout the timeline.")
+    st.markdown("### 📊 Top Indicator Trends Over Time")
+    st.caption("This visualization maps how the top 5 actual debt indicators have shifted throughout the timeline.")
     
-    indicator_trend_query = """
+    indicator_trend_query = f"""
     SELECT year, series_name, SUM(value) as total_debt 
     FROM debt_data 
     WHERE series_name IN (
         SELECT series_name FROM (
-            SELECT series_name, SUM(value) as t_val FROM debt_data GROUP BY series_name ORDER BY t_val DESC LIMIT 5
+            SELECT series_name, SUM(value) as t_val 
+            FROM debt_data 
+            WHERE series_name LIKE '%debt%' AND series_name NOT LIKE '%\\%%'
+            AND country_code IN ({REAL_COUNTRIES_QUERY})
+            GROUP BY series_name 
+            ORDER BY t_val DESC 
+            LIMIT 5
         ) as top_ind
     )
+    AND country_code IN ({REAL_COUNTRIES_QUERY})
     GROUP BY year, series_name
     ORDER BY year
     """
@@ -391,12 +490,12 @@ with tab3:
         # Prepare safe string for SQL
         safe_country = selected_country.replace("'", "''")
         
-        # Country KPI
-        country_kpi_query = f"SELECT SUM(value) as total FROM debt_data WHERE country_name = '{safe_country}'"
+        # Country KPI (Total External Debt)
+        country_kpi_query = f"SELECT value as total FROM debt_data WHERE country_name = '{safe_country}' AND series_name = '{DEBT_STOCK_INDICATOR}' AND year = (SELECT MAX(year) FROM debt_data)"
         df_ckpi = get_data(country_kpi_query)
         c_total = df_ckpi.iloc[0,0] if not df_ckpi.empty else 0
         
-        country_ind_count_query = f"SELECT COUNT(DISTINCT series_name) as count FROM debt_data WHERE country_name = '{safe_country}'"
+        country_ind_count_query = f"SELECT COUNT(DISTINCT series_name) as count FROM debt_data WHERE country_name = '{safe_country}' AND series_name LIKE '%debt%' AND series_name NOT LIKE '%\\%%'"
         df_cind_count = get_data(country_ind_count_query)
         c_ind_count = df_cind_count.iloc[0,0] if not df_cind_count.empty else 0
 
@@ -404,14 +503,14 @@ with tab3:
         with c1:
             st.markdown(f'''
                 <div class="summary-block">
-                    <p class="summary-label">Total Evaluated Value</p>
+                    <p class="summary-label">Total External Debt (Latest Year)</p>
                     <h2 class="summary-val">{format_currency(c_total)}</h2>
                 </div>
             ''', unsafe_allow_html=True)
         with c2:
             st.markdown(f'''
                 <div class="summary-block" style="border-left-color: #3B82F6;">
-                    <p class="summary-label">Indicators Tracked</p>
+                    <p class="summary-label">Debt Indicators Tracked</p>
                     <h2 class="summary-val">{c_ind_count}</h2>
                 </div>
             ''', unsafe_allow_html=True)
@@ -421,12 +520,12 @@ with tab3:
         col_c, col_d = st.columns(2)
         
         with col_c:
-            st.markdown("#### Historical Trend")
+            st.markdown("#### Historical Trend (Total External Debt)")
             trend_query = f"""
-            SELECT year, SUM(value) as total_debt 
+            SELECT year, value as total_debt 
             FROM debt_data 
             WHERE country_name = '{safe_country}' 
-            GROUP BY year 
+            AND series_name = '{DEBT_STOCK_INDICATOR}'
             ORDER BY year
             """
             df_trend = get_data(trend_query)
@@ -451,11 +550,12 @@ with tab3:
                 st.warning("No trend data available for this entity.")
                 
         with col_d:
-            st.markdown("#### Top Indicators Breakdown")
+            st.markdown("#### Top Debt Indicators Breakdown")
             country_ind_query = f"""
             SELECT series_name, SUM(value) as total_debt 
             FROM debt_data 
             WHERE country_name = '{safe_country}' 
+            AND series_name LIKE '%debt%' AND series_name NOT LIKE '%\\%%'
             GROUP BY series_name 
             ORDER BY total_debt DESC 
             LIMIT 5
@@ -485,20 +585,29 @@ with tab3:
         
         # Data Table
         with st.expander("📄 View Raw Data Table"):
+            # Apply Sidebar Filters
+            year_filter = f"AND year = {selected_year}" if selected_year != "All Years" else ""
+            ind_filter = f"AND series_name = '{selected_indicator}'" if selected_indicator != "All Indicators" else ""
+            
             raw_query = f"""
             SELECT year, series_name as 'Indicator', value as 'Value (USD)'
             FROM debt_data 
             WHERE country_name = '{safe_country}' 
+            {year_filter}
+            {ind_filter}
             ORDER BY year DESC, value DESC
             LIMIT 500
             """
             df_raw = get_data(raw_query)
-            st.dataframe(
-                df_raw.style.format({'Value (USD)': '${:,.2f}'}), 
-                use_container_width=True, 
-                hide_index=True,
-                height=400
-            )
+            if not df_raw.empty:
+                st.dataframe(
+                    df_raw.style.format({'Value (USD)': '${:,.2f}'}), 
+                    use_container_width=True, 
+                    hide_index=True,
+                    height=400
+                )
+            else:
+                st.info("No records match the selected filters.")
             
     else:
         st.info("👈 Please select a country or region from the sidebar navigation to view detailed analytics.")

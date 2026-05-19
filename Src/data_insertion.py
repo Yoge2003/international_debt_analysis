@@ -4,9 +4,7 @@ from sqlalchemy import create_engine, text
 import os
 import sys
 
-# ─────────────────────────────────────────────
 # Configuration
-# ─────────────────────────────────────────────
 DB_HOST     = "localhost"
 DB_USER     = "root"
 DB_PASSWORD = "root123"
@@ -20,10 +18,7 @@ CSV_INDICATORS = os.path.join(PROCESSED_DIR, "cleaned_series_metadata.csv")
 CSV_DEBT       = os.path.join(PROCESSED_DIR, "cleaned_ids_main_dataset.csv")
 CSV_FOOTNOTES  = os.path.join(PROCESSED_DIR, "cleaned_footnote_metadata.csv")
 
-
-# ─────────────────────────────────────────────
 # Step 1: Create Database (if not exists)
-# ─────────────────────────────────────────────
 def create_database():
     print("\n[STEP 1] Creating database (if not exists)...")
     try:
@@ -41,9 +36,7 @@ def create_database():
         sys.exit(1)
 
 
-# ─────────────────────────────────────────────
 # Step 2: Create Normalized Tables with PKs & FKs
-# ─────────────────────────────────────────────
 def create_tables(engine):
     print("\n[STEP 2] Creating normalized tables with Primary & Foreign Keys...")
 
@@ -120,19 +113,13 @@ def create_tables(engine):
         print(f"  ❌ Error creating tables: {e}")
         sys.exit(1)
 
-
-# ─────────────────────────────────────────────
 # Step 3: Validate CSV file exists
-# ─────────────────────────────────────────────
 def validate_file(path):
     if not os.path.exists(path):
         print(f"  ❌ Missing file: {path}")
         sys.exit(1)
 
-
-# ─────────────────────────────────────────────
 # Step 4: Insert Countries
-# ─────────────────────────────────────────────
 def insert_countries(engine):
     print("\n[STEP 3] Inserting Countries...")
     validate_file(CSV_COUNTRIES)
@@ -159,10 +146,7 @@ def insert_countries(engine):
         print(f"  ❌ Error inserting countries: {e}")
         sys.exit(1)
 
-
-# ─────────────────────────────────────────────
 # Step 5: Insert Indicators
-# ─────────────────────────────────────────────
 def insert_indicators(engine):
     print("\n[STEP 4] Inserting Indicators...")
     validate_file(CSV_INDICATORS)
@@ -188,10 +172,7 @@ def insert_indicators(engine):
         print(f"  ❌ Error inserting indicators: {e}")
         sys.exit(1)
 
-
-# ─────────────────────────────────────────────
 # Step 6: Insert Debt Data
-# ─────────────────────────────────────────────
 def insert_debt_data(engine):
     print("\n[STEP 5] Inserting Debt Data...")
     validate_file(CSV_DEBT)
@@ -219,10 +200,7 @@ def insert_debt_data(engine):
         print(f"  ❌ Error inserting debt data: {e}")
         sys.exit(1)
 
-
-# ─────────────────────────────────────────────
 # Step 7: Insert Footnotes
-# ─────────────────────────────────────────────
 def insert_footnotes(engine):
     print("\n[STEP 6] Inserting Footnotes...")
     if not os.path.exists(CSV_FOOTNOTES):
@@ -252,10 +230,7 @@ def insert_footnotes(engine):
     except Exception as e:
         print(f"  ❌ Error inserting footnotes: {e}")
 
-
-# ─────────────────────────────────────────────
 # Step 8: Validate Row Counts
-# ─────────────────────────────────────────────
 def validate_insertion(engine):
     print("\n[STEP 7] Validating row counts in database...")
     tables = ["countries", "indicators", "debt_data", "footnotes"]
@@ -268,10 +243,7 @@ def validate_insertion(engine):
     except Exception as e:
         print(f"  ❌ Validation error: {e}")
 
-
-# ─────────────────────────────────────────────
 # Main Entry Point
-# ─────────────────────────────────────────────
 def insert_data():
     print("=" * 55)
     print("   International Debt DB — Data Insertion Pipeline")
